@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../core/constants.dart';
+import '../models/team.dart';
 import '../providers/hackmatch_store.dart';
 import '../routes/app_routes.dart';
 import '../utils/formatters.dart';
@@ -8,7 +9,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/match_card.dart';
 
 class SkillMatchingScreen extends StatefulWidget {
-  const SkillMatchingScreen({super.key});
+  const SkillMatchingScreen({super.key, this.teamId});
+
+  final String? teamId;
 
   @override
   State<SkillMatchingScreen> createState() => _SkillMatchingScreenState();
@@ -46,23 +49,81 @@ class _SkillMatchingScreenState extends State<SkillMatchingScreen> {
     });
   }
 
+  Future<void> _invite(
+    HackMatchStore store,
+    Team team,
+    String studentId,
+    String studentName,
+  ) async {
+    try {
+      await store.inviteStudentToTeam(teamId: team.id, studentId: studentId);
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Invitation sent to $studentName.')),
+        );
+      }
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$error'.replaceFirst('Bad state: ', ''))),
+        );
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final store = HackMatchScope.of(context);
     final colors = Theme.of(context).colorScheme;
     final textTheme = Theme.of(context).textTheme;
+    final team = widget.teamId != null ? store.teamById(widget.teamId!) : null;
+    final isLeaderForTeam = team != null && store.isCurrentUserLeaderOf(team.id);
+    final teamIsFull = team != null &&
+        store.memberCountForTeam(team.id, activeOnly: true) >= team.maxMembers;
+
+    final baseMatches = team != null
+        ? store.recommendedTeammatesForTeam(team.id)
+        : store.matchedStudents;
+    final q = _query.trim().toLowerCase();
+    final matches = baseMatches.where((match) {
+      final s = match.student;
+      if (match.score < _minScore) return false;
+      if (_selectedRole != null &&
+          _selectedRole!.isNotEmpty &&
+          s.primaryRole != _selectedRole) {
+        return false;
+      }
+      if (_selectedAvailability != null &&
+          _selectedAvailability!.isNotEmpty &&
+          s.availability != _selectedAvailability) {
+        return false;
+      }
+      if (_selectedSkill != null &&
+          _selectedSkill!.isNotEmpty &&
+          !s.skills.any(
+            (sk) => sk.name.toLowerCase() == _selectedSkill!.toLowerCase(),
+          )) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final haystack = [
+          s.name,
+          s.college,
+          s.primaryRole,
+          s.bio,
+          ...s.interests,
+          ...s.skills.map((sk) => sk.name),
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+
     final peerSkills = store.availablePeerSkills;
-    final matches = store.filterMatches(
-      query: _query,
-      role: _selectedRole,
-      availability: _selectedAvailability,
-      skill: _selectedSkill,
-      minScore: _minScore,
-    );
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Skill Matching'),
+        title: Text(team != null ? 'Invite to ${team.name}' : 'Skill Matching'),
         actions: [
           if (_hasFilters)
             TextButton(onPressed: _clearFilters, child: const Text('Clear')),
@@ -70,6 +131,26 @@ class _SkillMatchingScreenState extends State<SkillMatchingScreen> {
       ),
       body: Column(
         children: [
+          if (team != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+              child: Row(
+                children: [
+                  Icon(Icons.groups_outlined, size: 16, color: colors.secondary),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      teamIsFull
+                          ? 'Team is full (${team.maxMembers}/${team.maxMembers}). Increase capacity to invite more.'
+                          : '${store.memberCountForTeam(team.id)}/${team.maxMembers} members • Tap Invite to send a team invitation',
+                      style: textTheme.labelSmall?.copyWith(
+                        color: teamIsFull ? Colors.orange.shade800 : colors.onSurfaceVariant,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 4, 16, 8),
             child: SearchBar(
@@ -190,10 +271,43 @@ class _SkillMatchingScreenState extends State<SkillMatchingScreen> {
                     separatorBuilder: (_, _) => const SizedBox(height: 10),
                     itemBuilder: (context, index) {
                       final match = matches[index];
+                      String? actionLabel;
+                      VoidCallback? onAction;
+                      bool actionEnabled = false;
+
+                      if (isLeaderForTeam) {
+                        final record = store.membershipFor(team.id, match.student.id);
+                        if (record != null && record.isPending) {
+                          actionLabel = 'Pending';
+                          actionEnabled = false;
+                        } else if (teamIsFull) {
+                          actionLabel = 'Team Full';
+                          actionEnabled = false;
+                        } else {
+                          actionLabel =
+                              record != null && (record.status == 'rejected' || record.status == 'cancelled')
+                                  ? 'Re-invite'
+                                  : 'Invite';
+                          actionEnabled = true;
+                          onAction = () => _invite(
+                                store,
+                                team,
+                                match.student.id,
+                                match.student.name,
+                              );
+                        }
+                      }
+
                       return MatchCard(
                         match: match,
-                        onTap: () =>
-                            AppRoutes.openStudentProfile(context, match.student.id),
+                        actionLabel: actionLabel,
+                        actionEnabled: actionEnabled,
+                        onAction: onAction,
+                        onTap: () => AppRoutes.openStudentProfile(
+                          context,
+                          match.student.id,
+                          inviteTeamId: isLeaderForTeam ? team.id : null,
+                        ),
                       );
                     },
                   ),

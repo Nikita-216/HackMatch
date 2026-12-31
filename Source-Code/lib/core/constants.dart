@@ -1,7 +1,7 @@
 abstract final class AppConstants {
   static const appName = 'HackMatch';
   static const dbName = 'hackmatch.db';
-  static const dbVersion = 2;
+  static const dbVersion = 3;
 
   static const tableStudents = 'students';
   static const tableHackathons = 'hackathons';
@@ -66,6 +66,8 @@ abstract final class AppConstants {
     'member',
     'invited',
     'requested',
+    'rejected',
+    'cancelled',
   ];
 
   static const List<String> taskCategories = [

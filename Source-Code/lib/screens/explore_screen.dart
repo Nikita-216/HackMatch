@@ -73,6 +73,7 @@ class _ExploreScreenState extends State<ExploreScreen> {
         ],
       ),
       floatingActionButton: FloatingActionButton.extended(
+        heroTag: 'explore_add_event_fab',
         onPressed: () => AddHackathonSheet.show(context),
         icon: const Icon(Icons.add),
         label: const Text('Add Event'),

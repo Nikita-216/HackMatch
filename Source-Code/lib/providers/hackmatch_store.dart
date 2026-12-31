@@ -265,6 +265,225 @@ class HackMatchStore extends ChangeNotifier {
           )
           .length;
 
+  Team? teamById(String id) {
+    for (final team in _teams) {
+      if (team.id == id) return team;
+    }
+    return null;
+  }
+
+  List<TeamMember> membersForTeam(String teamId, {bool activeOnly = false}) =>
+      _teamMembers
+          .where((m) => m.teamId == teamId && (!activeOnly || m.isActiveMember))
+          .toList();
+
+  TeamMember? membershipFor(String teamId, String studentId) {
+    for (final m in _teamMembers) {
+      if (m.teamId == teamId && m.studentId == studentId) return m;
+    }
+    return null;
+  }
+
+  bool isCurrentUserInTeam(String teamId) {
+    final me = currentUser;
+    if (me == null) return false;
+    final record = membershipFor(teamId, me.id);
+    return record != null && record.isActiveMember;
+  }
+
+  bool isCurrentUserLeaderOf(String teamId) {
+    final me = currentUser;
+    final team = teamById(teamId);
+    if (me == null || team == null) return false;
+    return team.isLeader(me.id);
+  }
+
+  List<Team> get myTeams =>
+      _teams.where((team) => isCurrentUserInTeam(team.id)).toList();
+
+  List<Team> get availableTeams =>
+      _teams.where((team) => !isCurrentUserInTeam(team.id)).toList();
+
+  List<TeamMember> get incomingInvitations {
+    final me = currentUser;
+    if (me == null) return const [];
+    return _teamMembers
+        .where(
+          (m) =>
+              m.studentId == me.id &&
+              (m.status == 'invited' ||
+                  m.status == 'rejected' ||
+                  m.status == 'cancelled' ||
+                  (m.status == 'member' && m.invitedBy != null)),
+        )
+        .toList();
+  }
+
+  List<TeamMember> get outgoingInvitations {
+    final me = currentUser;
+    if (me == null) return const [];
+    final ledTeamIds = {
+      for (final team in _teams)
+        if (team.isLeader(me.id)) team.id,
+    };
+    return _teamMembers
+        .where(
+          (m) =>
+              ledTeamIds.contains(m.teamId) &&
+              m.studentId != me.id &&
+              (m.invitedBy == me.id || m.status == 'requested' || m.status != 'member'),
+        )
+        .toList();
+  }
+
+  int get pendingIncomingInvitationCount => incomingInvitations
+      .where((m) => m.status == 'invited')
+      .length;
+
+  List<MatchResult> recommendedTeammatesForTeam(String teamId) {
+    final me = currentUser;
+    if (me == null) return const [];
+    final activeIds = {
+      for (final m in membersForTeam(teamId, activeOnly: true)) m.studentId,
+    };
+    final candidates = _students
+        .where((student) => !activeIds.contains(student.id) && student.id != me.id)
+        .toList();
+    return MatchingService.rankMatches(me, candidates);
+  }
+
+  String generateInviteCode() {
+    final raw = DateTime.now().microsecondsSinceEpoch.toRadixString(36).toUpperCase();
+    final suffix = raw.length >= 6 ? raw.substring(raw.length - 6) : raw.padLeft(6, '0');
+    return 'HM-$suffix';
+  }
+
+  Future<void> createTeam({
+    required String hackathonId,
+    required String name,
+    required String targetTrack,
+    required String ideaSummary,
+    required int maxMembers,
+    String? leaderRole,
+  }) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    final now = DateTime.now().toUtc().toIso8601String();
+    final team = Team(
+      id: 'team_${DateTime.now().microsecondsSinceEpoch}',
+      hackathonId: hackathonId,
+      name: name.trim(),
+      targetTrack: targetTrack.trim(),
+      ideaSummary: ideaSummary.trim(),
+      inviteCode: generateInviteCode(),
+      maxMembers: maxMembers.clamp(2, 8),
+      createdBy: me.id,
+      leaderId: me.id,
+      createdAt: now,
+    );
+    await _repository.createTeamWithLeader(
+      team: team,
+      leaderRole: leaderRole ?? me.primaryRole,
+    );
+    await _reloadFromDb();
+  }
+
+  Future<void> updateTeamDetails(Team team) async {
+    await _repository.updateTeam(team);
+    await _reloadFromDb();
+  }
+
+  Future<void> deleteTeam(String teamId) async {
+    await _repository.deleteTeam(teamId);
+    await _reloadFromDb();
+  }
+
+  Future<void> joinTeam(String teamId, {String? role}) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    await _repository.joinTeam(
+      teamId: teamId,
+      studentId: me.id,
+      role: role ?? me.primaryRole,
+    );
+    await _reloadFromDb();
+  }
+
+  Future<void> inviteStudentToTeam({
+    required String teamId,
+    required String studentId,
+    String? role,
+  }) async {
+    final me = currentUser;
+    final peer = studentById(studentId);
+    if (me == null) throw StateError('No active student profile.');
+    if (peer == null) throw StateError('Student not found.');
+    await _repository.inviteStudent(
+      teamId: teamId,
+      studentId: studentId,
+      invitedBy: me.id,
+      role: role ?? peer.primaryRole,
+    );
+    await _reloadFromDb();
+  }
+
+  Future<void> acceptTeamInvitation(String memberId) async {
+    await _repository.acceptInvitation(memberId);
+    await _reloadFromDb();
+  }
+
+  Future<void> rejectTeamInvitation(String memberId) async {
+    await _repository.rejectInvitation(memberId);
+    await _reloadFromDb();
+  }
+
+  Future<void> cancelTeamInvitation(String memberId) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    await _repository.cancelInvitation(memberId: memberId, requestedBy: me.id);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateTeamMemberRole(String memberId, String role) async {
+    await _repository.updateMemberRole(memberId: memberId, newRole: role);
+    await _reloadFromDb();
+  }
+
+  Future<void> transferTeamLeadership({
+    required String teamId,
+    required String newLeaderId,
+  }) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    await _repository.transferLeadership(
+      teamId: teamId,
+      currentLeaderId: me.id,
+      newLeaderId: newLeaderId,
+    );
+    await _reloadFromDb();
+  }
+
+  Future<void> removeTeamMember({
+    required String teamId,
+    required String studentId,
+  }) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    await _repository.removeMember(
+      teamId: teamId,
+      studentId: studentId,
+      requestedBy: me.id,
+    );
+    await _reloadFromDb();
+  }
+
+  Future<void> leaveTeam(String teamId) async {
+    final me = currentUser;
+    if (me == null) throw StateError('No active student profile.');
+    await _repository.leaveTeam(teamId: teamId, studentId: me.id);
+    await _reloadFromDb();
+  }
+
   Future<void> initialize() async {
     _isLoading = true;
     _errorMessage = null;

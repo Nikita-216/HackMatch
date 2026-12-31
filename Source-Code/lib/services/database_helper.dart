@@ -53,7 +53,7 @@ class DatabaseHelper {
     int oldVersion,
     int newVersion,
   ) async {
-    if (oldVersion < 2) {
+    if (oldVersion < 2 && newVersion >= 2) {
       final info = await db.rawQuery(
         'PRAGMA table_info(${AppConstants.tableStudents})',
       );
@@ -62,6 +62,77 @@ class DatabaseHelper {
         await db.execute(
           "ALTER TABLE ${AppConstants.tableStudents} ADD COLUMN interests_json TEXT NOT NULL DEFAULT '[]'",
         );
+      }
+    }
+
+    if (oldVersion < 3 && newVersion >= 3) {
+      final teamInfo = await db.rawQuery(
+        'PRAGMA table_info(${AppConstants.tableTeams})',
+      );
+      final hasLeaderId = teamInfo.any((row) => row['name'] == 'leader_id');
+      if (!hasLeaderId) {
+        await db.execute(
+          'ALTER TABLE ${AppConstants.tableTeams} ADD COLUMN leader_id TEXT',
+        );
+        await db.execute(
+          'UPDATE ${AppConstants.tableTeams} SET leader_id = created_by WHERE leader_id IS NULL',
+        );
+      }
+
+      // Rebuild team_members to expand status CHECK constraint and add
+      // invited_by / updated_at without creating duplicate tables.
+      final memberInfo = await db.rawQuery(
+        'PRAGMA table_info(${AppConstants.tableTeamMembers})',
+      );
+      final hasInvitedBy = memberInfo.any((row) => row['name'] == 'invited_by');
+      final hasUpdatedAt = memberInfo.any((row) => row['name'] == 'updated_at');
+
+      await db.execute('PRAGMA foreign_keys = OFF');
+      try {
+        await db.execute('''
+          CREATE TABLE team_members_v3 (
+            id         TEXT PRIMARY KEY,
+            team_id    TEXT NOT NULL,
+            student_id TEXT NOT NULL,
+            role       TEXT NOT NULL,
+            status     TEXT NOT NULL DEFAULT 'member'
+                       CHECK (status IN ('member', 'invited', 'requested', 'rejected', 'cancelled')),
+            invited_by TEXT,
+            created_at TEXT NOT NULL,
+            joined_at  TEXT,
+            updated_at TEXT,
+            UNIQUE(team_id, student_id),
+            FOREIGN KEY (team_id) REFERENCES ${AppConstants.tableTeams}(id) ON DELETE CASCADE,
+            FOREIGN KEY (student_id) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE CASCADE,
+            FOREIGN KEY (invited_by) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE SET NULL
+          )
+        ''');
+
+        final invitedByExpr = hasInvitedBy ? 'invited_by' : 'NULL';
+        final updatedAtExpr = hasUpdatedAt ? 'updated_at' : 'created_at';
+        await db.execute('''
+          INSERT INTO team_members_v3
+            (id, team_id, student_id, role, status, invited_by, created_at, joined_at, updated_at)
+          SELECT
+            id, team_id, student_id, role, status, $invitedByExpr, created_at, joined_at, $updatedAtExpr
+          FROM ${AppConstants.tableTeamMembers}
+        ''');
+
+        await db.execute('DROP TABLE ${AppConstants.tableTeamMembers}');
+        await db.execute(
+          'ALTER TABLE team_members_v3 RENAME TO ${AppConstants.tableTeamMembers}',
+        );
+        await db.execute(
+          'CREATE INDEX idx_team_members_team ON ${AppConstants.tableTeamMembers}(team_id)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_team_members_student ON ${AppConstants.tableTeamMembers}(student_id)',
+        );
+        await db.execute(
+          'CREATE INDEX idx_team_members_status ON ${AppConstants.tableTeamMembers}(status)',
+        );
+      } finally {
+        await db.execute('PRAGMA foreign_keys = ON');
       }
     }
   }
@@ -139,9 +210,11 @@ class DatabaseHelper {
         invite_code  TEXT NOT NULL UNIQUE,
         max_members  INTEGER NOT NULL DEFAULT 4 CHECK (max_members BETWEEN 2 AND 8),
         created_by   TEXT NOT NULL,
+        leader_id    TEXT,
         created_at   TEXT NOT NULL,
         FOREIGN KEY (hackathon_id) REFERENCES ${AppConstants.tableHackathons}(id) ON DELETE CASCADE,
-        FOREIGN KEY (created_by) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE RESTRICT
+        FOREIGN KEY (created_by) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE RESTRICT,
+        FOREIGN KEY (leader_id) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE SET NULL
       )
     ''');
     await db.execute(
@@ -155,12 +228,15 @@ class DatabaseHelper {
         student_id TEXT NOT NULL,
         role       TEXT NOT NULL,
         status     TEXT NOT NULL DEFAULT 'member'
-                   CHECK (status IN ('member', 'invited', 'requested')),
+                   CHECK (status IN ('member', 'invited', 'requested', 'rejected', 'cancelled')),
+        invited_by TEXT,
         created_at TEXT NOT NULL,
         joined_at  TEXT,
+        updated_at TEXT,
         UNIQUE(team_id, student_id),
         FOREIGN KEY (team_id) REFERENCES ${AppConstants.tableTeams}(id) ON DELETE CASCADE,
-        FOREIGN KEY (student_id) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE CASCADE
+        FOREIGN KEY (student_id) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE CASCADE,
+        FOREIGN KEY (invited_by) REFERENCES ${AppConstants.tableStudents}(id) ON DELETE SET NULL
       )
     ''');
     await db.execute(
@@ -168,6 +244,9 @@ class DatabaseHelper {
     );
     await db.execute(
       'CREATE INDEX idx_team_members_student ON ${AppConstants.tableTeamMembers}(student_id)',
+    );
+    await db.execute(
+      'CREATE INDEX idx_team_members_status ON ${AppConstants.tableTeamMembers}(status)',
     );
 
     await db.execute('''

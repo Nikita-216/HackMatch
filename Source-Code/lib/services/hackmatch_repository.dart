@@ -1,3 +1,5 @@
+import 'package:sqflite/sqflite.dart';
+
 import '../core/constants.dart';
 import '../models/hackathon.dart';
 import '../models/past_result.dart';
@@ -138,6 +140,408 @@ class HackMatchRepository {
       where: 'id = ?',
       whereArgs: [id],
     );
+  }
+
+  Future<void> createTeamWithLeader({
+    required Team team,
+    required String leaderRole,
+  }) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      await txn.insert(AppConstants.tableTeams, team.toDbMap());
+      await txn.insert(
+        AppConstants.tableTeamMembers,
+        TeamMember(
+          id: 'tm_${DateTime.now().microsecondsSinceEpoch}',
+          teamId: team.id,
+          studentId: team.leaderId,
+          role: leaderRole,
+          status: 'member',
+          createdAt: now,
+          joinedAt: now,
+          updatedAt: now,
+        ).toDbMap(),
+      );
+    });
+  }
+
+  Future<void> updateTeam(Team team) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      final activeCount = await _activeMemberCount(txn, team.id);
+      if (team.maxMembers < activeCount) {
+        throw StateError(
+          'Capacity (${team.maxMembers}) cannot be less than current members ($activeCount).',
+        );
+      }
+      await txn.update(
+        AppConstants.tableTeams,
+        team.toDbMap(),
+        where: 'id = ?',
+        whereArgs: [team.id],
+      );
+    });
+  }
+
+  Future<void> deleteTeam(String teamId) async {
+    final db = await _dbHelper.database;
+    await db.delete(
+      AppConstants.tableTeams,
+      where: 'id = ?',
+      whereArgs: [teamId],
+    );
+  }
+
+  Future<void> joinTeam({
+    required String teamId,
+    required String studentId,
+    required String role,
+  }) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+
+      final existingRows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'team_id = ? AND student_id = ?',
+        whereArgs: [teamId, studentId],
+      );
+      if (existingRows.isNotEmpty) {
+        final existing = TeamMember.fromDbMap(existingRows.first);
+        if (existing.isActiveMember) {
+          throw StateError('Already a member of this team.');
+        }
+        final activeCount = await _activeMemberCount(txn, teamId);
+        if (activeCount >= team.maxMembers) {
+          throw StateError('This team has reached capacity.');
+        }
+        await txn.update(
+          AppConstants.tableTeamMembers,
+          {
+            'role': role,
+            'status': 'member',
+            'joined_at': now,
+            'updated_at': now,
+          },
+          where: 'id = ?',
+          whereArgs: [existing.id],
+        );
+        return;
+      }
+
+      final activeCount = await _activeMemberCount(txn, teamId);
+      if (activeCount >= team.maxMembers) {
+        throw StateError('This team has reached capacity.');
+      }
+
+      await txn.insert(
+        AppConstants.tableTeamMembers,
+        TeamMember(
+          id: 'tm_${DateTime.now().microsecondsSinceEpoch}',
+          teamId: teamId,
+          studentId: studentId,
+          role: role,
+          status: 'member',
+          createdAt: now,
+          joinedAt: now,
+          updatedAt: now,
+        ).toDbMap(),
+      );
+    });
+  }
+
+  Future<void> inviteStudent({
+    required String teamId,
+    required String studentId,
+    required String invitedBy,
+    required String role,
+  }) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      if (!team.isLeader(invitedBy)) {
+        throw StateError('Only the team leader can invite students.');
+      }
+      final activeCount = await _activeMemberCount(txn, teamId);
+      if (activeCount >= team.maxMembers) {
+        throw StateError('This team has reached capacity.');
+      }
+
+      final existingRows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'team_id = ? AND student_id = ?',
+        whereArgs: [teamId, studentId],
+      );
+      if (existingRows.isNotEmpty) {
+        final existing = TeamMember.fromDbMap(existingRows.first);
+        if (existing.isActiveMember) {
+          throw StateError('Student is already a member of this team.');
+        }
+        if (existing.isPending) {
+          throw StateError('A pending invitation already exists for this student.');
+        }
+        await txn.update(
+          AppConstants.tableTeamMembers,
+          {
+            'role': role,
+            'status': 'invited',
+            'invited_by': invitedBy,
+            'joined_at': null,
+            'updated_at': now,
+          },
+          where: 'id = ?',
+          whereArgs: [existing.id],
+        );
+        return;
+      }
+
+      await txn.insert(
+        AppConstants.tableTeamMembers,
+        TeamMember(
+          id: 'tm_${DateTime.now().microsecondsSinceEpoch}',
+          teamId: teamId,
+          studentId: studentId,
+          role: role,
+          status: 'invited',
+          invitedBy: invitedBy,
+          createdAt: now,
+          joinedAt: null,
+          updatedAt: now,
+        ).toDbMap(),
+      );
+    });
+  }
+
+  Future<void> acceptInvitation(String memberId) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+      if (rows.isEmpty) throw StateError('Invitation not found.');
+      final member = TeamMember.fromDbMap(rows.first);
+      if (!member.isPending) {
+        throw StateError('This invitation is no longer pending.');
+      }
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [member.teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      final activeCount = await _activeMemberCount(txn, team.id);
+      if (activeCount >= team.maxMembers) {
+        throw StateError('This team has reached capacity.');
+      }
+      await txn.update(
+        AppConstants.tableTeamMembers,
+        {
+          'status': 'member',
+          'joined_at': now,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+    });
+  }
+
+  Future<void> rejectInvitation(String memberId) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+      if (rows.isEmpty) throw StateError('Invitation not found.');
+      final member = TeamMember.fromDbMap(rows.first);
+      if (!member.isPending) {
+        throw StateError('This invitation is no longer pending.');
+      }
+      await txn.update(
+        AppConstants.tableTeamMembers,
+        {
+          'status': 'rejected',
+          'joined_at': null,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+    });
+  }
+
+  Future<void> cancelInvitation({
+    required String memberId,
+    required String requestedBy,
+  }) async {
+    final db = await _dbHelper.database;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await db.transaction((txn) async {
+      final rows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+      if (rows.isEmpty) throw StateError('Invitation not found.');
+      final member = TeamMember.fromDbMap(rows.first);
+      if (!member.isPending) {
+        throw StateError('Only pending invitations can be cancelled.');
+      }
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [member.teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      if (!team.isLeader(requestedBy)) {
+        throw StateError('Only the team leader can cancel invitations.');
+      }
+      await txn.update(
+        AppConstants.tableTeamMembers,
+        {
+          'status': 'cancelled',
+          'joined_at': null,
+          'updated_at': now,
+        },
+        where: 'id = ?',
+        whereArgs: [memberId],
+      );
+    });
+  }
+
+  Future<void> updateMemberRole({
+    required String memberId,
+    required String newRole,
+  }) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableTeamMembers,
+      {
+        'role': newRole.trim(),
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [memberId],
+    );
+  }
+
+  Future<void> transferLeadership({
+    required String teamId,
+    required String currentLeaderId,
+    required String newLeaderId,
+  }) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      if (!team.isLeader(currentLeaderId)) {
+        throw StateError('Only the current leader can transfer leadership.');
+      }
+      final memberRows = await txn.query(
+        AppConstants.tableTeamMembers,
+        where: 'team_id = ? AND student_id = ? AND status = ?',
+        whereArgs: [teamId, newLeaderId, 'member'],
+      );
+      if (memberRows.isEmpty) {
+        throw StateError('New leader must be an active member of the team.');
+      }
+      await txn.update(
+        AppConstants.tableTeams,
+        {'leader_id': newLeaderId},
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+    });
+  }
+
+  Future<void> removeMember({
+    required String teamId,
+    required String studentId,
+    required String requestedBy,
+  }) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      if (!team.isLeader(requestedBy)) {
+        throw StateError('Only the team leader can remove members.');
+      }
+      if (team.isLeader(studentId)) {
+        throw StateError('Transfer leadership before removing the team leader.');
+      }
+      await txn.delete(
+        AppConstants.tableTeamMembers,
+        where: 'team_id = ? AND student_id = ?',
+        whereArgs: [teamId, studentId],
+      );
+    });
+  }
+
+  Future<void> leaveTeam({
+    required String teamId,
+    required String studentId,
+  }) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [teamId],
+      );
+      if (teamRows.isEmpty) throw StateError('Team not found.');
+      final team = Team.fromDbMap(teamRows.first);
+      if (team.isLeader(studentId)) {
+        throw StateError(
+          'Transfer leadership before leaving the team, or delete the team instead.',
+        );
+      }
+      await txn.delete(
+        AppConstants.tableTeamMembers,
+        where: 'team_id = ? AND student_id = ? AND status = ?',
+        whereArgs: [teamId, studentId, 'member'],
+      );
+    });
+  }
+
+  Future<int> _activeMemberCount(DatabaseExecutor txn, String teamId) async {
+    final rows = await txn.rawQuery(
+      'SELECT COUNT(*) AS count FROM ${AppConstants.tableTeamMembers} WHERE team_id = ? AND status = ?',
+      [teamId, 'member'],
+    );
+    return (rows.first['count'] as int?) ?? 0;
   }
 
   Future<void> resetDemoData() => _dbHelper.resetDemoData();

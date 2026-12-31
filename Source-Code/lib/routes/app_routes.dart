@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/hackathon_detail_screen.dart';
 import '../screens/skill_matching_screen.dart';
 import '../screens/student_profile_screen.dart';
+import '../screens/team_detail_screen.dart';
 
 abstract final class AppRoutes {
   static Future<void> openHackathonDetail(
@@ -18,19 +19,37 @@ abstract final class AppRoutes {
 
   static Future<void> openStudentProfile(
     BuildContext context,
-    String studentId,
-  ) {
+    String studentId, {
+    String? inviteTeamId,
+  }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => StudentProfileScreen(studentId: studentId),
+        builder: (_) => StudentProfileScreen(
+          studentId: studentId,
+          inviteTeamId: inviteTeamId,
+        ),
       ),
     );
   }
 
-  static Future<void> openSkillMatching(BuildContext context) {
+  static Future<void> openSkillMatching(
+    BuildContext context, {
+    String? teamId,
+  }) {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
-        builder: (_) => const SkillMatchingScreen(),
+        builder: (_) => SkillMatchingScreen(teamId: teamId),
+      ),
+    );
+  }
+
+  static Future<void> openTeamDetail(
+    BuildContext context,
+    String teamId,
+  ) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TeamDetailScreen(teamId: teamId),
       ),
     );
   }

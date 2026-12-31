@@ -10,10 +10,16 @@ class MatchCard extends StatelessWidget {
     super.key,
     required this.match,
     required this.onTap,
+    this.actionLabel,
+    this.onAction,
+    this.actionEnabled = true,
   });
 
   final MatchResult match;
   final VoidCallback onTap;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final bool actionEnabled;
 
   @override
   Widget build(BuildContext context) {
@@ -176,6 +182,20 @@ class MatchCard extends StatelessWidget {
                       ],
                     ),
                   ),
+              ],
+              if (actionLabel != null) ...[
+                const SizedBox(height: 10),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: FilledButton.tonalIcon(
+                    onPressed: actionEnabled ? onAction : null,
+                    icon: Icon(
+                      actionEnabled ? Icons.person_add_alt_1 : Icons.schedule,
+                      size: 16,
+                    ),
+                    label: Text(actionLabel!),
+                  ),
+                ),
               ],
             ],
           ),

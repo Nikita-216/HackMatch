@@ -9,9 +9,14 @@ import '../widgets/skill_chip.dart';
 import '../widgets/status_badge.dart';
 
 class StudentProfileScreen extends StatelessWidget {
-  const StudentProfileScreen({super.key, required this.studentId});
+  const StudentProfileScreen({
+    super.key,
+    required this.studentId,
+    this.inviteTeamId,
+  });
 
   final String studentId;
+  final String? inviteTeamId;
 
   @override
   Widget build(BuildContext context) {
@@ -32,9 +37,68 @@ class StudentProfileScreen extends StatelessWidget {
       if (match != null)
         for (final skill in match.complementarySkills) skill.name.toLowerCase(),
     };
+    final inviteTeam =
+        inviteTeamId != null ? store.teamById(inviteTeamId!) : null;
+    final canInviteToTeam = inviteTeam != null &&
+        !student.isCurrentUser &&
+        store.isCurrentUserLeaderOf(inviteTeam.id);
+    final inviteRecord =
+        canInviteToTeam ? store.membershipFor(inviteTeam.id, student.id) : null;
+    final inviteTeamFull = canInviteToTeam &&
+        store.memberCountForTeam(inviteTeam.id) >= inviteTeam.maxMembers;
 
     return Scaffold(
       appBar: AppBar(title: const Text('Student Profile')),
+      bottomNavigationBar: canInviteToTeam && (inviteRecord == null || !inviteRecord.isActiveMember)
+          ? SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: FilledButton.icon(
+                  onPressed: (inviteRecord != null && inviteRecord.isPending) || inviteTeamFull
+                      ? null
+                      : () async {
+                          try {
+                            await store.inviteStudentToTeam(
+                              teamId: inviteTeam.id,
+                              studentId: student.id,
+                            );
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    'Invited ${student.name} to ${inviteTeam.name}.',
+                                  ),
+                                ),
+                              );
+                            }
+                          } catch (error) {
+                            if (context.mounted) {
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    '$error'.replaceFirst('Bad state: ', ''),
+                                  ),
+                                ),
+                              );
+                            }
+                          }
+                        },
+                  icon: Icon(
+                    inviteRecord != null && inviteRecord.isPending
+                        ? Icons.schedule
+                        : Icons.person_add_alt_1,
+                  ),
+                  label: Text(
+                    inviteRecord != null && inviteRecord.isPending
+                        ? 'Invitation Pending'
+                        : inviteTeamFull
+                            ? '${inviteTeam.name} is Full'
+                            : 'Invite to ${inviteTeam.name}',
+                  ),
+                ),
+              ),
+            )
+          : null,
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
         children: [
