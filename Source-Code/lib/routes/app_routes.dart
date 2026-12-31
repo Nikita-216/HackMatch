@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../screens/hackathon_detail_screen.dart';
 import '../screens/skill_matching_screen.dart';
 import '../screens/student_profile_screen.dart';
+import '../screens/task_detail_screen.dart';
 import '../screens/team_detail_screen.dart';
 
 abstract final class AppRoutes {
@@ -50,6 +51,17 @@ abstract final class AppRoutes {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TeamDetailScreen(teamId: teamId),
+      ),
+    );
+  }
+
+  static Future<void> openTaskDetail(
+    BuildContext context,
+    String taskId,
+  ) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => TaskDetailScreen(taskId: taskId),
       ),
     );
   }

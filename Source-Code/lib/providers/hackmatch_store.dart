@@ -11,6 +11,46 @@ import '../models/team_member.dart';
 import '../services/hackmatch_repository.dart';
 import '../services/matching_service.dart';
 
+class TeamTaskProgress {
+  const TeamTaskProgress({
+    required this.team,
+    required this.total,
+    required this.completed,
+    required this.inProgress,
+    required this.pending,
+    required this.overdue,
+  });
+
+  final Team team;
+  final int total;
+  final int completed;
+  final int inProgress;
+  final int pending;
+  final int overdue;
+
+  double get completionRatio => total == 0 ? 0 : completed / total;
+}
+
+class MemberTaskProgress {
+  const MemberTaskProgress({
+    required this.student,
+    required this.total,
+    required this.completed,
+    required this.inProgress,
+    required this.pending,
+    required this.overdue,
+  });
+
+  final Student student;
+  final int total;
+  final int completed;
+  final int inProgress;
+  final int pending;
+  final int overdue;
+
+  double get completionRatio => total == 0 ? 0 : completed / total;
+}
+
 class HackMatchStore extends ChangeNotifier {
   HackMatchStore(this._repository);
 
@@ -541,6 +581,182 @@ class HackMatchStore extends ChangeNotifier {
     if (_themeMode == mode) return;
     _themeMode = mode;
     notifyListeners();
+  }
+
+  TaskItem? taskById(String id) {
+    for (final task in _tasks) {
+      if (task.id == id) return task;
+    }
+    return null;
+  }
+
+  SubmissionItem? submissionItemById(String id) {
+    for (final item in _submissionItems) {
+      if (item.id == id) return item;
+    }
+    return null;
+  }
+
+  int get totalTaskCount => _tasks.length;
+  int get completedTaskCount => _tasks.where((t) => t.isDone).length;
+  int get inProgressTaskCount => _tasks.where((t) => t.isInProgress).length;
+  int get pendingTaskCount => _tasks.where((t) => t.isPending).length;
+  int overdueTaskCount({DateTime? now}) =>
+      _tasks.where((t) => t.isOverdue(now: now)).length;
+  double get overallTaskCompletion =>
+      totalTaskCount == 0 ? 0 : completedTaskCount / totalTaskCount;
+
+  List<TeamTaskProgress> get teamTaskProgressList {
+    final result = <TeamTaskProgress>[];
+    for (final team in _teams) {
+      final teamTasks = _tasks.where((t) => t.teamId == team.id).toList();
+      result.add(
+        TeamTaskProgress(
+          team: team,
+          total: teamTasks.length,
+          completed: teamTasks.where((t) => t.isDone).length,
+          inProgress: teamTasks.where((t) => t.isInProgress).length,
+          pending: teamTasks.where((t) => t.isPending).length,
+          overdue: teamTasks.where((t) => t.isOverdue()).length,
+        ),
+      );
+    }
+    return result;
+  }
+
+  List<MemberTaskProgress> get memberTaskProgressList {
+    final byStudent = <String, List<TaskItem>>{};
+    for (final task in _tasks) {
+      final assigneeId = task.assigneeId;
+      if (assigneeId == null) continue;
+      byStudent.putIfAbsent(assigneeId, () => []).add(task);
+    }
+    final result = <MemberTaskProgress>[];
+    for (final entry in byStudent.entries) {
+      final student = studentById(entry.key);
+      if (student == null) continue;
+      final list = entry.value;
+      result.add(
+        MemberTaskProgress(
+          student: student,
+          total: list.length,
+          completed: list.where((t) => t.isDone).length,
+          inProgress: list.where((t) => t.isInProgress).length,
+          pending: list.where((t) => t.isPending).length,
+          overdue: list.where((t) => t.isOverdue()).length,
+        ),
+      );
+    }
+    result.sort((a, b) => b.total.compareTo(a.total));
+    return result;
+  }
+
+  List<Student> assignableStudentsForTeam(String? teamId) {
+    if (teamId == null) return _students;
+    final activeIds = {
+      for (final member in membersForTeam(teamId, activeOnly: true))
+        member.studentId,
+    };
+    return _students.where((s) => activeIds.contains(s.id)).toList();
+  }
+
+  List<TaskItem> filterTasks({
+    String? teamId,
+    String? assigneeId,
+    String? priority,
+    String? status,
+    bool overdueOnly = false,
+    bool sortByDueDate = true,
+    DateTime? now,
+  }) {
+    final filtered = _tasks.where((task) {
+      if (teamId != null && teamId.isNotEmpty && task.teamId != teamId) {
+        return false;
+      }
+      if (assigneeId != null &&
+          assigneeId.isNotEmpty &&
+          task.assigneeId != assigneeId) {
+        return false;
+      }
+      if (priority != null &&
+          priority.isNotEmpty &&
+          task.priority != priority) {
+        return false;
+      }
+      if (status != null && status.isNotEmpty && task.status != status) {
+        return false;
+      }
+      if (overdueOnly && !task.isOverdue(now: now)) return false;
+      return true;
+    }).toList();
+
+    filtered.sort((a, b) {
+      if (sortByDueDate) {
+        final aDate = a.dueDate != null ? DateTime.tryParse(a.dueDate!) : null;
+        final bDate = b.dueDate != null ? DateTime.tryParse(b.dueDate!) : null;
+        if (aDate != null && bDate != null) {
+          final cmp = aDate.compareTo(bDate);
+          if (cmp != 0) return cmp;
+        } else if (aDate != null) {
+          return -1;
+        } else if (bDate != null) {
+          return 1;
+        }
+      }
+      final prioCmp = b.priorityRank.compareTo(a.priorityRank);
+      if (prioCmp != 0) return prioCmp;
+      return a.title.compareTo(b.title);
+    });
+    return filtered;
+  }
+
+  Future<void> addTask(TaskItem task) async {
+    await _repository.insertTask(task);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateTask(TaskItem task) async {
+    await _repository.updateTask(task);
+    await _reloadFromDb();
+  }
+
+  Future<void> setTaskStatus(String id, String status) async {
+    await _repository.updateTaskStatus(id, status);
+    await _reloadFromDb();
+  }
+
+  Future<void> toggleTaskDone(String id) async {
+    final task = taskById(id);
+    if (task == null) return;
+    await _repository.updateTaskStatus(id, task.isDone ? 'todo' : 'done');
+    await _reloadFromDb();
+  }
+
+  Future<void> deleteTask(String id) async {
+    await _repository.deleteTask(id);
+    await _reloadFromDb();
+  }
+
+  Future<void> addSubmissionItem(SubmissionItem item) async {
+    await _repository.insertSubmissionItem(item);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateSubmissionItem(SubmissionItem item) async {
+    await _repository.updateSubmissionItem(item);
+    await _reloadFromDb();
+  }
+
+  Future<void> toggleSubmissionItem(String id) async {
+    final item = submissionItemById(id);
+    if (item == null) return;
+    await _repository.setSubmissionItemCompleted(id, !item.isCompleted);
+    await _reloadFromDb();
+  }
+
+  Future<void> deleteSubmissionItem(String id) async {
+    await _repository.deleteSubmissionItem(id);
+    await _reloadFromDb();
   }
 
   Future<void> resetDemoData() async {

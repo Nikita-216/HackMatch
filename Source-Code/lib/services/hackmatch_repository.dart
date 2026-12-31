@@ -536,6 +536,170 @@ class HackMatchRepository {
     });
   }
 
+  Future<void> _validateTask(DatabaseExecutor txn, TaskItem task) async {
+    if (task.title.trim().isEmpty) {
+      throw StateError('Task title cannot be empty.');
+    }
+    if (!AppConstants.taskPriorities.contains(task.priority)) {
+      throw StateError('Invalid task priority: ${task.priority}.');
+    }
+    if (!AppConstants.taskStatuses.contains(task.status)) {
+      throw StateError('Invalid task status: ${task.status}.');
+    }
+    if (task.dueDate != null &&
+        task.dueDate!.trim().isNotEmpty &&
+        DateTime.tryParse(task.dueDate!.trim()) == null) {
+      throw StateError('Invalid due date format.');
+    }
+    if (task.teamId != null) {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [task.teamId],
+      );
+      if (teamRows.isEmpty) {
+        throw StateError('Selected team does not exist.');
+      }
+      final team = Team.fromDbMap(teamRows.first);
+      if (team.hackathonId != task.hackathonId) {
+        throw StateError('Selected team does not belong to this hackathon.');
+      }
+      if (task.assigneeId != null) {
+        final memberRows = await txn.query(
+          AppConstants.tableTeamMembers,
+          where: 'team_id = ? AND student_id = ? AND status = ?',
+          whereArgs: [task.teamId, task.assigneeId, 'member'],
+        );
+        if (memberRows.isEmpty) {
+          throw StateError(
+            'Assignee must be an active member of the selected team.',
+          );
+        }
+      }
+    }
+  }
+
+  Future<void> insertTask(TaskItem task) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      await _validateTask(txn, task);
+      await txn.insert(AppConstants.tableTasks, task.toDbMap());
+    });
+  }
+
+  Future<void> updateTask(TaskItem task) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      await _validateTask(txn, task);
+      await txn.update(
+        AppConstants.tableTasks,
+        task.toDbMap(),
+        where: 'id = ?',
+        whereArgs: [task.id],
+      );
+    });
+  }
+
+  Future<void> updateTaskStatus(String id, String status) async {
+    if (!AppConstants.taskStatuses.contains(status)) {
+      throw StateError('Invalid task status: $status.');
+    }
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableTasks,
+      {'status': status},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteTask(String id) async {
+    final db = await _dbHelper.database;
+    await db.delete(
+      AppConstants.tableTasks,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> _validateSubmissionItem(
+    DatabaseExecutor txn,
+    SubmissionItem item,
+  ) async {
+    if (item.label.trim().isEmpty) {
+      throw StateError('Deliverable label cannot be empty.');
+    }
+    if (!AppConstants.submissionItemTypes.contains(item.itemType)) {
+      throw StateError('Invalid deliverable type: ${item.itemType}.');
+    }
+    if (item.expectsUrl && item.urlOrValue.trim().isNotEmpty) {
+      final uri = Uri.tryParse(item.urlOrValue.trim());
+      if (uri == null ||
+          !uri.hasScheme ||
+          (uri.scheme != 'https' && uri.scheme != 'http') ||
+          uri.host.isEmpty) {
+        throw StateError('Enter a valid http:// or https:// URL.');
+      }
+    }
+    if (item.teamId != null) {
+      final teamRows = await txn.query(
+        AppConstants.tableTeams,
+        where: 'id = ?',
+        whereArgs: [item.teamId],
+      );
+      if (teamRows.isEmpty) {
+        throw StateError('Selected team does not exist.');
+      }
+      final team = Team.fromDbMap(teamRows.first);
+      if (team.hackathonId != item.hackathonId) {
+        throw StateError('Selected team does not belong to this hackathon.');
+      }
+    }
+  }
+
+  Future<void> insertSubmissionItem(SubmissionItem item) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      await _validateSubmissionItem(txn, item);
+      await txn.insert(AppConstants.tableSubmissionItems, item.toDbMap());
+    });
+  }
+
+  Future<void> updateSubmissionItem(SubmissionItem item) async {
+    final db = await _dbHelper.database;
+    await db.transaction((txn) async {
+      await _validateSubmissionItem(txn, item);
+      await txn.update(
+        AppConstants.tableSubmissionItems,
+        item.toDbMap(),
+        where: 'id = ?',
+        whereArgs: [item.id],
+      );
+    });
+  }
+
+  Future<void> setSubmissionItemCompleted(String id, bool isCompleted) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableSubmissionItems,
+      {
+        'is_completed': isCompleted ? 1 : 0,
+        'updated_at': DateTime.now().toUtc().toIso8601String(),
+      },
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteSubmissionItem(String id) async {
+    final db = await _dbHelper.database;
+    await db.delete(
+      AppConstants.tableSubmissionItems,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<int> _activeMemberCount(DatabaseExecutor txn, String teamId) async {
     final rows = await txn.rawQuery(
       'SELECT COUNT(*) AS count FROM ${AppConstants.tableTeamMembers} WHERE team_id = ? AND status = ?',
