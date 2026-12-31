@@ -89,4 +89,43 @@ class Hackathon {
         isCustom: (map['is_custom'] as int? ?? 0) == 1,
         createdAt: map['created_at']! as String,
       );
+
+  Hackathon copyWith({
+    String? id,
+    String? title,
+    String? organizer,
+    String? mode,
+    String? location,
+    String? registrationDeadline,
+    String? startDate,
+    String? endDate,
+    String? prizePool,
+    List<String>? tracks,
+    String? description,
+    String? rules,
+    String? registrationStatus,
+    bool? isBookmarked,
+    String? userNotes,
+    bool? isCustom,
+    String? createdAt,
+  }) =>
+      Hackathon(
+        id: id ?? this.id,
+        title: title ?? this.title,
+        organizer: organizer ?? this.organizer,
+        mode: mode ?? this.mode,
+        location: location ?? this.location,
+        registrationDeadline: registrationDeadline ?? this.registrationDeadline,
+        startDate: startDate ?? this.startDate,
+        endDate: endDate ?? this.endDate,
+        prizePool: prizePool ?? this.prizePool,
+        tracks: tracks ?? this.tracks,
+        description: description ?? this.description,
+        rules: rules ?? this.rules,
+        registrationStatus: registrationStatus ?? this.registrationStatus,
+        isBookmarked: isBookmarked ?? this.isBookmarked,
+        userNotes: userNotes ?? this.userNotes,
+        isCustom: isCustom ?? this.isCustom,
+        createdAt: createdAt ?? this.createdAt,
+      );
 }

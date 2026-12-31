@@ -76,5 +76,59 @@ class HackMatchRepository {
     );
   }
 
+  Future<void> insertHackathon(Hackathon hackathon) async {
+    final db = await _dbHelper.database;
+    await db.insert(AppConstants.tableHackathons, hackathon.toDbMap());
+  }
+
+  Future<void> updateHackathon(Hackathon hackathon) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableHackathons,
+      hackathon.toDbMap(),
+      where: 'id = ?',
+      whereArgs: [hackathon.id],
+    );
+  }
+
+  Future<void> setHackathonBookmarked(String id, bool isBookmarked) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableHackathons,
+      {'is_bookmarked': isBookmarked ? 1 : 0},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> setHackathonRegistrationStatus(String id, String status) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableHackathons,
+      {'registration_status': status},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> updateHackathonNotes(String id, String notes) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableHackathons,
+      {'user_notes': notes},
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
+  Future<void> deleteHackathon(String id) async {
+    final db = await _dbHelper.database;
+    await db.delete(
+      AppConstants.tableHackathons,
+      where: 'id = ?',
+      whereArgs: [id],
+    );
+  }
+
   Future<void> resetDemoData() => _dbHelper.resetDemoData();
 }

@@ -83,6 +83,74 @@ class HackMatchStore extends ChangeNotifier {
     return 'Hackathon';
   }
 
+  Hackathon? hackathonById(String id) {
+    for (final h in _hackathons) {
+      if (h.id == id) return h;
+    }
+    return null;
+  }
+
+  List<String> get availableTracks {
+    final tracks = <String>{};
+    for (final h in _hackathons) {
+      for (final t in h.tracks) {
+        final trimmed = t.trim();
+        if (trimmed.isNotEmpty) tracks.add(trimmed);
+      }
+    }
+    final sorted = tracks.toList()..sort();
+    return sorted;
+  }
+
+  List<Hackathon> filterHackathons({
+    String query = '',
+    String? mode,
+    String? status,
+    String? track,
+    bool bookmarkedOnly = false,
+  }) {
+    final q = query.trim().toLowerCase();
+    return _hackathons.where((h) {
+      if (bookmarkedOnly && !h.isBookmarked) return false;
+      if (mode != null && mode.isNotEmpty && h.mode != mode) return false;
+      if (status != null && status.isNotEmpty && h.registrationStatus != status) {
+        return false;
+      }
+      if (track != null &&
+          track.isNotEmpty &&
+          !h.tracks.any((t) => t.toLowerCase() == track.toLowerCase())) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final haystack = [
+          h.title,
+          h.organizer,
+          h.location,
+          h.description,
+          ...h.tracks,
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  List<Team> teamsForHackathon(String hackathonId) =>
+      _teams.where((team) => team.hackathonId == hackathonId).toList();
+
+  List<TaskItem> tasksForHackathon(String hackathonId) =>
+      _tasks.where((task) => task.hackathonId == hackathonId).toList();
+
+  List<SubmissionItem> submissionItemsForHackathon(String hackathonId) =>
+      _submissionItems.where((item) => item.hackathonId == hackathonId).toList();
+
+  int memberCountForTeam(String teamId, {bool activeOnly = true}) =>
+      _teamMembers
+          .where(
+            (m) => m.teamId == teamId && (!activeOnly || m.status == 'member'),
+          )
+          .length;
+
   Future<void> initialize() async {
     _isLoading = true;
     _errorMessage = null;
@@ -96,6 +164,44 @@ class HackMatchStore extends ChangeNotifier {
       _isLoading = false;
       notifyListeners();
     }
+  }
+
+  Future<void> _reloadFromDb() async {
+    final snapshot = await _repository.loadAll();
+    _applySnapshot(snapshot);
+    notifyListeners();
+  }
+
+  Future<void> addHackathon(Hackathon hackathon) async {
+    await _repository.insertHackathon(hackathon);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateHackathon(Hackathon hackathon) async {
+    await _repository.updateHackathon(hackathon);
+    await _reloadFromDb();
+  }
+
+  Future<void> toggleHackathonBookmark(String id) async {
+    final current = hackathonById(id);
+    if (current == null) return;
+    await _repository.setHackathonBookmarked(id, !current.isBookmarked);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateHackathonRegistration(String id, String status) async {
+    await _repository.setHackathonRegistrationStatus(id, status);
+    await _reloadFromDb();
+  }
+
+  Future<void> updateHackathonNotes(String id, String notes) async {
+    await _repository.updateHackathonNotes(id, notes.trim());
+    await _reloadFromDb();
+  }
+
+  Future<void> deleteHackathon(String id) async {
+    await _repository.deleteHackathon(id);
+    await _reloadFromDb();
   }
 
   void setThemeMode(ThemeMode mode) {

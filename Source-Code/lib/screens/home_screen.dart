@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/hackmatch_store.dart';
+import '../routes/app_routes.dart';
 import '../utils/formatters.dart';
 import '../widgets/stat_tile.dart';
 import '../widgets/status_badge.dart';
@@ -185,53 +186,57 @@ class HomeScreen extends StatelessWidget {
               padding: const EdgeInsets.only(bottom: 10),
               child: Card(
                 margin: EdgeInsets.zero,
-                child: Padding(
-                  padding: const EdgeInsets.all(14),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              hack.title,
-                              style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
-                            ),
-                          ),
-                          StatusBadge(
-                            label: Formatters.registrationLabel(hack.registrationStatus),
-                            color: hack.registrationStatus == 'registered'
-                                ? colors.secondary
-                                : colors.primary,
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 4),
-                      Text(
-                        '${hack.organizer} • ${Formatters.modeLabel(hack.mode)}',
-                        style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
-                      ),
-                      const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(Icons.schedule, size: 15, color: colors.onSurfaceVariant),
-                          const SizedBox(width: 4),
-                          Text(
-                            'Deadline ${Formatters.shortDate(hack.registrationDeadline)}',
-                            style: textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant),
-                          ),
-                          const Spacer(),
-                          if (hack.prizePool.isNotEmpty)
-                            Text(
-                              hack.prizePool,
-                              style: textTheme.labelLarge?.copyWith(
-                                color: colors.primary,
-                                fontWeight: FontWeight.w700,
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: () => AppRoutes.openHackathonDetail(context, hack.id),
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                hack.title,
+                                style: textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w700),
                               ),
                             ),
-                        ],
-                      ),
-                    ],
+                            StatusBadge(
+                              label: Formatters.registrationLabel(hack.registrationStatus),
+                              color: hack.registrationStatus == 'registered'
+                                  ? colors.secondary
+                                  : colors.primary,
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          '${hack.organizer} • ${Formatters.modeLabel(hack.mode)}',
+                          style: textTheme.bodySmall?.copyWith(color: colors.onSurfaceVariant),
+                        ),
+                        const SizedBox(height: 8),
+                        Row(
+                          children: [
+                            Icon(Icons.schedule, size: 15, color: colors.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Deadline ${Formatters.shortDate(hack.registrationDeadline)}',
+                              style: textTheme.labelMedium?.copyWith(color: colors.onSurfaceVariant),
+                            ),
+                            const Spacer(),
+                            if (hack.prizePool.isNotEmpty)
+                              Text(
+                                hack.prizePool,
+                                style: textTheme.labelLarge?.copyWith(
+                                  color: colors.primary,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),
