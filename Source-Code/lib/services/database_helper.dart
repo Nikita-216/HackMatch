@@ -40,9 +40,30 @@ class DatabaseHelper {
           await createSchema(db);
           await seedIfEmpty(db);
         },
+        onUpgrade: (db, oldVersion, newVersion) async {
+          await upgradeSchema(db, oldVersion, newVersion);
+        },
       ),
     );
     return db;
+  }
+
+  static Future<void> upgradeSchema(
+    DatabaseExecutor db,
+    int oldVersion,
+    int newVersion,
+  ) async {
+    if (oldVersion < 2) {
+      final info = await db.rawQuery(
+        'PRAGMA table_info(${AppConstants.tableStudents})',
+      );
+      final hasInterests = info.any((row) => row['name'] == 'interests_json');
+      if (!hasInterests) {
+        await db.execute(
+          "ALTER TABLE ${AppConstants.tableStudents} ADD COLUMN interests_json TEXT NOT NULL DEFAULT '[]'",
+        );
+      }
+    }
   }
 
   static Future<void> createSchema(DatabaseExecutor db) async {
@@ -55,6 +76,7 @@ class DatabaseHelper {
         year_of_study   INTEGER NOT NULL CHECK (year_of_study BETWEEN 1 AND 6),
         primary_role    TEXT NOT NULL,
         skills_json     TEXT NOT NULL DEFAULT '[]',
+        interests_json  TEXT NOT NULL DEFAULT '[]',
         bio             TEXT NOT NULL DEFAULT '',
         github_url      TEXT NOT NULL DEFAULT '',
         availability    TEXT NOT NULL DEFAULT 'available'

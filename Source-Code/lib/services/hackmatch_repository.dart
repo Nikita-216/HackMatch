@@ -76,6 +76,16 @@ class HackMatchRepository {
     );
   }
 
+  Future<void> updateStudent(Student student) async {
+    final db = await _dbHelper.database;
+    await db.update(
+      AppConstants.tableStudents,
+      student.toDbMap(),
+      where: 'id = ?',
+      whereArgs: [student.id],
+    );
+  }
+
   Future<void> insertHackathon(Hackathon hackathon) async {
     final db = await _dbHelper.database;
     await db.insert(AppConstants.tableHackathons, hackathon.toDbMap());

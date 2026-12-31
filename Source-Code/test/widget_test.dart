@@ -57,6 +57,11 @@ void main() {
     expect(find.text('Aarav Nair'), findsOneWidget);
     expect(find.text('Structured Skills (4)'), findsOneWidget);
 
+    await tester.scrollUntilVisible(
+      find.text('Dark'),
+      250,
+      scrollable: find.byType(Scrollable).last,
+    );
     await tester.tap(find.text('Dark'));
     await tester.pumpAndSettle();
     expect(store.themeMode, equals(ThemeMode.dark));

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../providers/hackmatch_store.dart';
+import '../routes/app_routes.dart';
 import '../widgets/status_badge.dart';
 
 class TeamsScreen extends StatelessWidget {
@@ -13,7 +14,16 @@ class TeamsScreen extends StatelessWidget {
     final textTheme = Theme.of(context).textTheme;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Teams & Matching')),
+      appBar: AppBar(
+        title: const Text('Teams & Matching'),
+        actions: [
+          TextButton.icon(
+            onPressed: () => AppRoutes.openSkillMatching(context),
+            icon: const Icon(Icons.auto_awesome, size: 18),
+            label: const Text('Match'),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 4, 16, 24),
         children: [

@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/hackathon.dart';
+import '../models/match_result.dart';
 import '../models/past_result.dart';
 import '../models/student.dart';
 import '../models/submission_item.dart';
@@ -8,6 +9,7 @@ import '../models/task_item.dart';
 import '../models/team.dart';
 import '../models/team_member.dart';
 import '../services/hackmatch_repository.dart';
+import '../services/matching_service.dart';
 
 class HackMatchStore extends ChangeNotifier {
   HackMatchStore(this._repository);
@@ -74,6 +76,118 @@ class HackMatchStore extends ChangeNotifier {
     final active = registeredHackathons;
     if (active.isNotEmpty) return active.first;
     return _hackathons.isNotEmpty ? _hackathons.first : null;
+  }
+
+  Student? studentById(String id) {
+    for (final student in _students) {
+      if (student.id == id) return student;
+    }
+    return null;
+  }
+
+  List<MatchResult> get matchedStudents =>
+      MatchingService.rankMatches(currentUser, peerStudents);
+
+  MatchResult? matchForStudent(String studentId) {
+    final me = currentUser;
+    final peer = studentById(studentId);
+    if (me == null || peer == null || peer.id == me.id) return null;
+    return MatchingService.evaluate(me, peer);
+  }
+
+  List<String> get availablePeerSkills {
+    final names = <String>{};
+    for (final peer in peerStudents) {
+      for (final skill in peer.skills) {
+        final trimmed = skill.name.trim();
+        if (trimmed.isNotEmpty) names.add(trimmed);
+      }
+    }
+    final sorted = names.toList()..sort();
+    return sorted;
+  }
+
+  List<MatchResult> filterMatches({
+    String query = '',
+    String? role,
+    String? availability,
+    String? skill,
+    int minScore = 0,
+  }) {
+    final q = query.trim().toLowerCase();
+    return matchedStudents.where((match) {
+      final s = match.student;
+      if (match.score < minScore) return false;
+      if (role != null && role.isNotEmpty && s.primaryRole != role) return false;
+      if (availability != null &&
+          availability.isNotEmpty &&
+          s.availability != availability) {
+        return false;
+      }
+      if (skill != null &&
+          skill.isNotEmpty &&
+          !s.skills.any((sk) => sk.name.toLowerCase() == skill.toLowerCase())) {
+        return false;
+      }
+      if (q.isNotEmpty) {
+        final haystack = [
+          s.name,
+          s.college,
+          s.primaryRole,
+          s.bio,
+          ...s.interests,
+          ...s.skills.map((sk) => sk.name),
+        ].join(' ').toLowerCase();
+        if (!haystack.contains(q)) return false;
+      }
+      return true;
+    }).toList();
+  }
+
+  Future<void> updateCurrentStudent(Student updated) async {
+    await _repository.updateStudent(updated.copyWith(isCurrentUser: true));
+    await _reloadFromDb();
+  }
+
+  Future<void> upsertCurrentUserSkill(
+    StudentSkill skill, {
+    String? replacingName,
+  }) async {
+    final me = currentUser;
+    if (me == null) return;
+    final normalizedNew = skill.name.trim().toLowerCase();
+    final normalizedOld = replacingName?.trim().toLowerCase();
+
+    final updatedSkills = <StudentSkill>[];
+    var replaced = false;
+    for (final existing in me.skills) {
+      final key = existing.name.trim().toLowerCase();
+      if (key == normalizedOld || key == normalizedNew) {
+        if (!replaced) {
+          updatedSkills.add(skill.copyWith(name: skill.name.trim()));
+          replaced = true;
+        }
+      } else {
+        updatedSkills.add(existing);
+      }
+    }
+    if (!replaced) {
+      updatedSkills.add(skill.copyWith(name: skill.name.trim()));
+    }
+
+    await _repository.updateStudent(me.copyWith(skills: updatedSkills));
+    await _reloadFromDb();
+  }
+
+  Future<void> deleteCurrentUserSkill(String skillName) async {
+    final me = currentUser;
+    if (me == null) return;
+    final target = skillName.trim().toLowerCase();
+    final updatedSkills = me.skills
+        .where((s) => s.name.trim().toLowerCase() != target)
+        .toList();
+    await _repository.updateStudent(me.copyWith(skills: updatedSkills));
+    await _reloadFromDb();
   }
 
   String hackathonTitle(String hackathonId) {

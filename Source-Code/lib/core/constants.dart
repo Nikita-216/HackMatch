@@ -1,7 +1,7 @@
 abstract final class AppConstants {
   static const appName = 'HackMatch';
   static const dbName = 'hackmatch.db';
-  static const dbVersion = 1;
+  static const dbVersion = 2;
 
   static const tableStudents = 'students';
   static const tableHackathons = 'hackathons';
