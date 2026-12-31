@@ -35,6 +35,8 @@ class HackMatchRepository {
 
   final DatabaseHelper _dbHelper;
 
+  DatabaseHelper get databaseHelper => _dbHelper;
+
   Future<HackMatchSnapshot> loadAll() async {
     final db = await _dbHelper.database;
 

@@ -1,6 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../screens/backup_restore_screen.dart';
+import '../screens/calendar_screen.dart';
 import '../screens/hackathon_detail_screen.dart';
+import '../screens/notifications_screen.dart';
+import '../screens/recommendations_screen.dart';
 import '../screens/skill_matching_screen.dart';
 import '../screens/student_profile_screen.dart';
 import '../screens/task_detail_screen.dart';
@@ -62,6 +66,41 @@ abstract final class AppRoutes {
     return Navigator.of(context).push(
       MaterialPageRoute<void>(
         builder: (_) => TaskDetailScreen(taskId: taskId),
+      ),
+    );
+  }
+
+  static Future<void> openRecommendations(
+    BuildContext context, {
+    int initialTab = 0,
+  }) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => RecommendationsScreen(initialTab: initialTab),
+      ),
+    );
+  }
+
+  static Future<void> openCalendar(BuildContext context) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const CalendarScreen(),
+      ),
+    );
+  }
+
+  static Future<void> openNotifications(BuildContext context) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const NotificationsScreen(),
+      ),
+    );
+  }
+
+  static Future<void> openBackupRestore(BuildContext context) {
+    return Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) => const BackupRestoreScreen(),
       ),
     );
   }

@@ -16,6 +16,31 @@ subprojects {
     project.layout.buildDirectory.value(newSubprojectBuildDir)
 }
 subprojects {
+    buildscript {
+        configurations.all {
+            resolutionStrategy.eachDependency {
+                if (requested.group == "org.jetbrains.kotlin" &&
+                    requested.name == "kotlin-gradle-plugin"
+                ) {
+                    useVersion("2.4.20")
+                }
+                if (requested.group == "com.android.tools.build" &&
+                    requested.name == "gradle"
+                ) {
+                    useVersion("9.3.1")
+                }
+            }
+        }
+    }
+    configurations.all {
+        resolutionStrategy.eachDependency {
+            if (requested.group == "com.google.code.gson" &&
+                requested.name == "gson"
+            ) {
+                useVersion("2.11.0")
+            }
+        }
+    }
     project.evaluationDependsOn(":app")
 }
 

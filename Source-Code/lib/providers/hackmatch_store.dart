@@ -1,15 +1,39 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+import '../models/calendar_event.dart';
 import '../models/hackathon.dart';
 import '../models/match_result.dart';
+import '../models/notification_settings.dart';
 import '../models/past_result.dart';
+import '../models/recommendation.dart';
 import '../models/student.dart';
 import '../models/submission_item.dart';
 import '../models/task_item.dart';
 import '../models/team.dart';
 import '../models/team_member.dart';
+import '../services/backup_service.dart';
+import '../services/calendar_service.dart';
 import '../services/hackmatch_repository.dart';
 import '../services/matching_service.dart';
+import '../services/notification_service.dart';
+import '../services/recommendation_service.dart';
+
+class RecentActivityItem {
+  const RecentActivityItem({
+    required this.title,
+    required this.subtitle,
+    required this.timestamp,
+    required this.targetType,
+    required this.targetId,
+  });
+
+  final String title;
+  final String subtitle;
+  final String timestamp;
+  final String targetType; // 'task' | 'team' | 'hackathon' | 'profile'
+  final String targetId;
+}
 
 class TeamTaskProgress {
   const TeamTaskProgress({
@@ -52,13 +76,24 @@ class MemberTaskProgress {
 }
 
 class HackMatchStore extends ChangeNotifier {
-  HackMatchStore(this._repository);
+  HackMatchStore(
+    this._repository, {
+    NotificationService? notificationService,
+  })  : _notificationService = notificationService ?? NotificationService(),
+        _backupService = BackupService(_repository.databaseHelper);
+
+  static const _prefThemeMode = 'hackmatch_theme_mode';
+  static const _prefNotificationSettings = 'hackmatch_notification_settings';
 
   final HackMatchRepository _repository;
+  final NotificationService _notificationService;
+  final BackupService _backupService;
 
   bool _isLoading = true;
   String? _errorMessage;
   ThemeMode _themeMode = ThemeMode.system;
+  NotificationSettings _notificationSettings = const NotificationSettings();
+  List<PlannedReminder> _plannedReminders = const [];
 
   List<Student> _students = const [];
   List<Hackathon> _hackathons = const [];
@@ -71,6 +106,9 @@ class HackMatchStore extends ChangeNotifier {
   bool get isLoading => _isLoading;
   String? get errorMessage => _errorMessage;
   ThemeMode get themeMode => _themeMode;
+  NotificationSettings get notificationSettings => _notificationSettings;
+  NotificationService get notificationService => _notificationService;
+  List<PlannedReminder> get plannedReminders => _plannedReminders;
 
   List<Student> get students => _students;
   List<Hackathon> get hackathons => _hackathons;
@@ -524,13 +562,109 @@ class HackMatchStore extends ChangeNotifier {
     await _reloadFromDb();
   }
 
-  Future<void> initialize() async {
+  List<HackathonRecommendation> recommendedHackathons({
+    String? mode,
+    bool excludeRegistered = false,
+    DateTime? now,
+  }) =>
+      RecommendationService.recommendHackathons(
+        currentUser,
+        _hackathons,
+        mode: mode,
+        excludeRegistered: excludeRegistered,
+        now: now,
+      );
+
+  List<TaskRecommendation> recommendedTasks({
+    bool unassignedOnly = false,
+    DateTime? now,
+  }) =>
+      RecommendationService.recommendTasks(
+        currentUser,
+        _tasks,
+        _teams,
+        _hackathons,
+        unassignedOnly: unassignedOnly,
+        now: now,
+      );
+
+  List<CalendarEvent> get calendarEvents => CalendarService.aggregateEvents(
+        hackathons: _hackathons,
+        tasks: _tasks,
+      );
+
+  List<TaskItem> get tasksDueSoon {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final upcoming = _tasks.where((task) {
+      if (task.isDone || task.dueDate == null) return false;
+      final parsed = DateTime.tryParse(task.dueDate!);
+      if (parsed == null) return false;
+      final day = DateTime(parsed.year, parsed.month, parsed.day);
+      final diff = day.difference(today).inDays;
+      return diff >= 0 && diff <= 14;
+    }).toList();
+    upcoming.sort((a, b) => a.dueDate!.compareTo(b.dueDate!));
+    return upcoming;
+  }
+
+  /// Derives real recent activity items strictly from persisted SQLite rows.
+  List<RecentActivityItem> get recentActivity {
+    final items = <RecentActivityItem>[];
+    for (final result in _pastResults.take(2)) {
+      items.add(
+        RecentActivityItem(
+          title: '${result.placement}: ${result.projectTitle}',
+          subtitle: result.eventTitle,
+          timestamp: result.eventDate,
+          targetType: 'profile',
+          targetId: result.id,
+        ),
+      );
+    }
+    final me = currentUser;
+    if (me != null) {
+      for (final member in _teamMembers.where(
+        (m) => m.studentId == me.id && m.status == 'invited',
+      )) {
+        final team = teamById(member.teamId);
+        if (team == null) continue;
+        items.add(
+          RecentActivityItem(
+            title: 'Invitation from ${team.name}',
+            subtitle: 'Role: ${member.role}',
+            timestamp: member.updatedAt ?? member.createdAt,
+            targetType: 'team',
+            targetId: team.id,
+          ),
+        );
+      }
+    }
+    for (final task in _tasks.where((t) => t.isDone).take(2)) {
+      items.add(
+        RecentActivityItem(
+          title: 'Completed: ${task.title}',
+          subtitle: hackathonTitle(task.hackathonId),
+          timestamp: task.dueDate ?? task.createdAt,
+          targetType: 'task',
+          targetId: task.id,
+        ),
+      );
+    }
+    items.sort((a, b) => b.timestamp.compareTo(a.timestamp));
+    return items.take(5).toList();
+  }
+
+  Future<void> initialize({void Function(String? payload)? onNotificationTap}) async {
     _isLoading = true;
     _errorMessage = null;
     notifyListeners();
     try {
+      await _loadPreferences();
+      await _notificationService.initialize(onTap: onNotificationTap);
       final snapshot = await _repository.loadAll();
       _applySnapshot(snapshot);
+      await _syncReminders();
     } catch (error) {
       _errorMessage = 'Failed to load local database: $error';
     } finally {
@@ -539,9 +673,75 @@ class HackMatchStore extends ChangeNotifier {
     }
   }
 
+  Future<void> _loadPreferences() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final savedTheme = prefs.getString(_prefThemeMode);
+      if (savedTheme == 'light') {
+        _themeMode = ThemeMode.light;
+      } else if (savedTheme == 'dark') {
+        _themeMode = ThemeMode.dark;
+      } else if (savedTheme == 'system') {
+        _themeMode = ThemeMode.system;
+      }
+      _notificationSettings = NotificationSettings.fromJsonString(
+        prefs.getString(_prefNotificationSettings),
+      );
+    } catch (_) {
+      // Safe fallback in environments where SharedPreferences is unavailable.
+    }
+  }
+
+  Future<void> _syncReminders() async {
+    final me = currentUser;
+    if (me == null) {
+      _plannedReminders = const [];
+      return;
+    }
+    _plannedReminders = await _notificationService.syncReminders(
+      settings: _notificationSettings,
+      currentStudentId: me.id,
+      hackathons: _hackathons,
+      tasks: _tasks,
+      teams: _teams,
+      teamMembers: _teamMembers,
+    );
+  }
+
+  Future<bool> requestNotificationPermission() async {
+    final granted = await _notificationService.requestPermissions();
+    await _syncReminders();
+    notifyListeners();
+    return granted;
+  }
+
+  Future<void> updateNotificationSettings(NotificationSettings settings) async {
+    _notificationSettings = settings;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(
+        _prefNotificationSettings,
+        settings.toJsonString(),
+      );
+    } catch (_) {
+      // Ignore preference storage errors in headless tests.
+    }
+    await _syncReminders();
+    notifyListeners();
+  }
+
+  Future<String> exportBackupJson() => _backupService.exportToJson();
+
+  Future<ValidatedBackup> restoreBackupJson(String rawJson) async {
+    final backup = await _backupService.restoreFromJson(rawJson);
+    await _reloadFromDb();
+    return backup;
+  }
+
   Future<void> _reloadFromDb() async {
     final snapshot = await _repository.loadAll();
     _applySnapshot(snapshot);
+    await _syncReminders();
     notifyListeners();
   }
 
@@ -581,6 +781,17 @@ class HackMatchStore extends ChangeNotifier {
     if (_themeMode == mode) return;
     _themeMode = mode;
     notifyListeners();
+    SharedPreferences.getInstance().then(
+      (prefs) => prefs.setString(
+        _prefThemeMode,
+        switch (mode) {
+          ThemeMode.light => 'light',
+          ThemeMode.dark => 'dark',
+          ThemeMode.system => 'system',
+        },
+      ),
+      onError: (_) {},
+    );
   }
 
   TaskItem? taskById(String id) {

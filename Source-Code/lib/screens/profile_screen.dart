@@ -380,6 +380,45 @@ class ProfileScreen extends StatelessWidget {
           const SizedBox(height: 16),
           Card(
             margin: EdgeInsets.zero,
+            child: Column(
+              children: [
+                ListTile(
+                  leading: Icon(Icons.auto_awesome, color: colors.primary),
+                  title: const Text('Smart Recommendations'),
+                  subtitle: const Text('Teammates, hackathons & tasks'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => AppRoutes.openRecommendations(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.calendar_month_outlined, color: colors.secondary),
+                  title: const Text('Calendar & Schedule'),
+                  subtitle: const Text('Deadlines & event timeline'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => AppRoutes.openCalendar(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.notifications_outlined, color: colors.primary),
+                  title: const Text('Notifications & Reminders'),
+                  subtitle: const Text('Offline local reminder settings'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => AppRoutes.openNotifications(context),
+                ),
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(Icons.backup_outlined, color: colors.secondary),
+                  title: const Text('Backup & Restore'),
+                  subtitle: const Text('Export or restore JSON snapshot'),
+                  trailing: const Icon(Icons.chevron_right),
+                  onTap: () => AppRoutes.openBackupRestore(context),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
+          Card(
+            margin: EdgeInsets.zero,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
