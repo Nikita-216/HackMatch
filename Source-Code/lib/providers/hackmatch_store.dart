@@ -1,0 +1,146 @@
+import 'package:material_ui/material_ui.dart';
+
+import '../models/hackathon.dart';
+import '../models/past_result.dart';
+import '../models/student.dart';
+import '../models/submission_item.dart';
+import '../models/task_item.dart';
+import '../models/team.dart';
+import '../models/team_member.dart';
+import '../services/hackmatch_repository.dart';
+
+class HackMatchStore extends ChangeNotifier {
+  HackMatchStore(this._repository);
+
+  final HackMatchRepository _repository;
+
+  bool _isLoading = true;
+  String? _errorMessage;
+  ThemeMode _themeMode = ThemeMode.system;
+
+  List<Student> _students = const [];
+  List<Hackathon> _hackathons = const [];
+  List<Team> _teams = const [];
+  List<TeamMember> _teamMembers = const [];
+  List<TaskItem> _tasks = const [];
+  List<SubmissionItem> _submissionItems = const [];
+  List<PastResult> _pastResults = const [];
+
+  bool get isLoading => _isLoading;
+  String? get errorMessage => _errorMessage;
+  ThemeMode get themeMode => _themeMode;
+
+  List<Student> get students => _students;
+  List<Hackathon> get hackathons => _hackathons;
+  List<Team> get teams => _teams;
+  List<TeamMember> get teamMembers => _teamMembers;
+  List<TaskItem> get tasks => _tasks;
+  List<SubmissionItem> get submissionItems => _submissionItems;
+  List<PastResult> get pastResults => _pastResults;
+
+  Student? get currentUser {
+    for (final student in _students) {
+      if (student.isCurrentUser) return student;
+    }
+    return _students.isNotEmpty ? _students.first : null;
+  }
+
+  List<Student> get peerStudents =>
+      _students.where((student) => !student.isCurrentUser).toList();
+
+  List<Hackathon> get registeredHackathons => _hackathons
+      .where((h) => h.registrationStatus == 'registered' || h.registrationStatus == 'submitted')
+      .toList();
+
+  List<Hackathon> get bookmarkedHackathons =>
+      _hackathons.where((h) => h.isBookmarked).toList();
+
+  List<TaskItem> get openTasks => _tasks.where((t) => !t.isDone).toList();
+
+  int get completedRequiredSubmissions => _submissionItems
+      .where((item) => item.isRequired && item.isCompleted)
+      .length;
+
+  int get totalRequiredSubmissions =>
+      _submissionItems.where((item) => item.isRequired).length;
+
+  double get submissionReadiness {
+    final total = totalRequiredSubmissions;
+    if (total == 0) return 0;
+    return completedRequiredSubmissions / total;
+  }
+
+  Hackathon? get nextDeadlineHackathon {
+    final active = registeredHackathons;
+    if (active.isNotEmpty) return active.first;
+    return _hackathons.isNotEmpty ? _hackathons.first : null;
+  }
+
+  String hackathonTitle(String hackathonId) {
+    for (final h in _hackathons) {
+      if (h.id == hackathonId) return h.title;
+    }
+    return 'Hackathon';
+  }
+
+  Future<void> initialize() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      final snapshot = await _repository.loadAll();
+      _applySnapshot(snapshot);
+    } catch (error) {
+      _errorMessage = 'Failed to load local database: $error';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void setThemeMode(ThemeMode mode) {
+    if (_themeMode == mode) return;
+    _themeMode = mode;
+    notifyListeners();
+  }
+
+  Future<void> resetDemoData() async {
+    _isLoading = true;
+    _errorMessage = null;
+    notifyListeners();
+    try {
+      await _repository.resetDemoData();
+      final snapshot = await _repository.loadAll();
+      _applySnapshot(snapshot);
+    } catch (error) {
+      _errorMessage = 'Failed to reset database: $error';
+    } finally {
+      _isLoading = false;
+      notifyListeners();
+    }
+  }
+
+  void _applySnapshot(HackMatchSnapshot snapshot) {
+    _students = snapshot.students;
+    _hackathons = snapshot.hackathons;
+    _teams = snapshot.teams;
+    _teamMembers = snapshot.teamMembers;
+    _tasks = snapshot.tasks;
+    _submissionItems = snapshot.submissionItems;
+    _pastResults = snapshot.pastResults;
+  }
+}
+
+class HackMatchScope extends InheritedNotifier<HackMatchStore> {
+  const HackMatchScope({
+    super.key,
+    required HackMatchStore store,
+    required super.child,
+  }) : super(notifier: store);
+
+  static HackMatchStore of(BuildContext context) {
+    final scope = context.dependOnInheritedWidgetOfExactType<HackMatchScope>();
+    assert(scope != null, 'HackMatchScope not found in widget tree.');
+    return scope!.notifier!;
+  }
+}

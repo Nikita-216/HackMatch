@@ -1,11 +1,11 @@
 {
-    "name": "rainwater_calculator",
-    "short_name": "rainwater_calculator",
+    "name": "HackMatch",
+    "short_name": "HackMatch",
     "start_url": ".",
     "display": "standalone",
     "background_color": "#0175C2",
     "theme_color": "#0175C2",
-    "description": "A new Flutter project.",
+    "description": "HackMatch — offline-first student hackathon management hub.",
     "orientation": "portrait-primary",
     "prefer_related_applications": false,
     "icons": [
